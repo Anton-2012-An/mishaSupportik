@@ -176,7 +176,7 @@ function applyTheme() {
 }
 
 /* ============================================================
-   КОНФИГ JSONBIN (С НОВЫМИ КОРЗИНАМИ)
+   КОНФИГ JSONBIN
    ============================================================ */
 const BINS = {
   users:         '6b1d9d789ae09061bbaa59c0',
@@ -398,6 +398,10 @@ async function loadAll(){
   }
 }
 
+function renderSetup(){
+  $('#app').innerHTML = `<div class="container"><div class="card"><h2>Настройка Worker</h2><p class="muted">Worker не настроен.</p></div></div>`;
+}
+
 async function addLog(action, details){
   state.logs.push({ id:uid('l'), action, details, byUserId:state.currentUser?.id||null, byNickname:state.currentUser?.nickname||null, createdAt:nowISO() });
   if(state.logs.length > 500) state.logs = state.logs.slice(-500);
@@ -440,7 +444,6 @@ function render(){
 
   if(u && isPunishmentActive(u.banned)){ renderBanScreen(); return; }
 
-  // Блокирующий экран сообщений от администрации
   if(u){
     const unread = getUnreadMessages(u.id);
     if(unread.length){ renderMessageScreen(unread[0]); return; }
@@ -576,7 +579,6 @@ function viewRegister(){
 function viewProfile(){
   const u = state.currentUser;
   const r = getRank(u.rankId);
-  const theme = localStorage.getItem(THEME_KEY) || 'dark';
   return `
     ${navTabs('profile')}
     <div class="card">
@@ -778,10 +780,8 @@ function viewFaq(){
 function viewNotifications(){
   const u = state.currentUser;
   const list = state.notifications.filter(n => n.userId === u.id).reverse();
-  
   list.forEach(n => n.read = true);
   saveNotifications();
-
   return `
     ${navTabs('')}
     <div class="card">
@@ -1068,7 +1068,8 @@ function adminUsers(){
         ${banned?`<span class="badge badge-danger">Забанен</span>`:`<span class="badge badge-ok">Активен</span>`}
         <div style="margin-top:10px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap">
           <button class="btn btn-sm" data-view-user="${esc(u.id)}">Инфо</button>
-          ${canBeRestricted(u) && hasPerm('ban')?`<button class="btn btn-sm btn-danger" data-ban-user="${esc(u.id)}">Бан</button>`:''}
+          ${canBeRestricted(u) && hasPerm('ban') && !banned?`<button class="btn btn-sm btn-danger" data-ban-user="${esc(u.id)}">Бан</button>`:''}
+          ${canBeRestricted(u) && hasPerm('ban') && banned?`<button class="btn btn-sm btn-ok" data-unban-user="${esc(u.id)}">Разбанить</button>`:''}
           ${canBeRestricted(u) && (hasPerm('blockQuestions')||hasPerm('blockAppeals')||hasPerm('blockSuggestions'))?`<button class="btn btn-sm" data-block-user="${esc(u.id)}">Огр.</button>`:''}
         </div>
       </div>`;
@@ -1423,9 +1424,7 @@ function bindEvents(){
       item.answered = true; item.answerText = text; item.answeredBy = state.currentUser.nickname; item.answeredAt = nowISO();
       const ok = type==='question' ? await saveQuestions() : await saveSuggestions();
       if(!ok){ Object.assign(item, old); return toast('Не удалось сохранить ответ','error'); }
-      
       addNotification(item.userId, `Админ ответил на ваш ${type === 'question' ? 'вопрос' : 'предложение'}.`, '');
-
       await addLog('answer', `${type} ${id}`);
       toast('Ответ добавлен','ok');
       render();
@@ -1446,9 +1445,7 @@ function bindEvents(){
       if(decision==='approve'){ const target = state.users.find(u=>u.id===a.userId); if(target){ target.banned = null; await saveUsers(); } }
       const ok = await saveAppeals();
       if(!ok){ Object.assign(a, old); return toast('Не удалось сохранить','error'); }
-
       addNotification(a.userId, `Ваша апелляция была ${decision === 'approve' ? 'одобрена' : 'отклонена'}.`, '');
-
       await addLog('appeal-review', `${id} → ${a.status}`);
       toast('Готово','ok');
       render();
@@ -1541,6 +1538,7 @@ function bindEvents(){
 
   $$('[data-view-user]').forEach(btn=> btn.onclick = ()=> showUserInfo(btn.dataset.viewUser));
   $$('[data-ban-user]').forEach(btn=> btn.onclick = ()=> showBanDialog(btn.dataset.banUser));
+  $$('[data-unban-user]').forEach(btn=> btn.onclick = ()=> unbanUser(btn.dataset.unbanUser));
   $$('[data-block-user]').forEach(btn=> btn.onclick = ()=> showBlockDialog(btn.dataset.blockUser));
 
   const ft = $('#form-template');
@@ -1742,6 +1740,7 @@ function showUserInfo(id){
   const r = getRank(u.rankId);
   const canSeePass = isMainAdmin() || hasPerm('ban');
   const canSeeLast = isMainAdmin() || hasPerm('ban');
+  const banned = isPunishmentActive(u.banned);
   $('#modal-container').innerHTML = `
     <div class="modal-overlay show">
       <div class="modal">
@@ -1753,7 +1752,8 @@ function showUserInfo(id){
           ${canSeeLast?`<div class="info-row"><span>Последний вход</span><span>${fmtDate(u.lastLoginAt)}</span></div>`:''}
           <div class="info-row"><span>Роль</span><span>${esc(r?r.name:'—')}</span></div>
           ${canSeePass?`<div class="info-row"><span>Пароль</span><span style="font-family:ui-monospace,monospace">${esc(u.passwordPlain || '—')}</span></div>`:''}
-          <div class="info-row"><span>Бан</span><span>${isPunishmentActive(u.banned)?`до ${fmtDate(u.banned.until)}<br><span class="muted">${esc(u.banned.reason)}</span>`:'нет'}</span></div>
+          <div class="info-row"><span>Бан</span><span>${banned?`до ${fmtDate(u.banned.until)}<br><span class="muted">${esc(u.banned.reason)}</span>`:'нет'}</span></div>
+          ${canBeRestricted(u) && banned && hasPerm('ban')?`<div class="info-row"><span>Действие</span><span><button class="btn btn-sm btn-ok" id="info-unban">Разбанить</button></span></div>`:''}
           <div class="info-row"><span>Запрет вопросов</span><span>${isPunishmentActive(u.supportBlocked)?`до ${fmtDate(u.supportBlocked.until)}`:'нет'}</span></div>
           <div class="info-row"><span>Запрет предложений</span><span>${isPunishmentActive(u.suggestionsBlocked)?`до ${fmtDate(u.suggestionsBlocked.until)}`:'нет'}</span></div>
           <div class="info-row"><span>Запрет апелляций</span><span>${isPunishmentActive(u.appealBlocked)?`до ${fmtDate(u.appealBlocked.until)}`:'нет'}</span></div>
@@ -1762,6 +1762,31 @@ function showUserInfo(id){
       </div>
     </div>`;
   $('#modal-container').addEventListener('click', handleModalClick);
+  const iu = $('#info-unban');
+  if(iu) iu.onclick = async ()=>{
+    const old = u.banned;
+    u.banned = null;
+    const ok = await saveUsers();
+    if(!ok){ u.banned = old; return toast('Не удалось разбанить','error'); }
+    await addLog('unban', `${u.nickname}`);
+    toast('Пользователь разбанен','ok');
+    closeModal();
+    render();
+  };
+}
+
+async function unbanUser(id){
+  const u = state.users.find(x=>x.id===id);
+  if(!u || !canBeRestricted(u)) return toast('Нельзя разбанить','error');
+  if(!isPunishmentActive(u.banned)) return toast('Пользователь не забанен','error');
+  if(!confirm(`Разбанить ${u.nickname}?`)) return;
+  const old = u.banned;
+  u.banned = null;
+  const ok = await saveUsers();
+  if(!ok){ u.banned = old; return toast('Не удалось разбанить','error'); }
+  await addLog('unban', `${u.nickname}`);
+  toast('Пользователь разбанен','ok');
+  render();
 }
 
 function showBanDialog(id){
@@ -1802,10 +1827,8 @@ function showBanDialog(id){
     if(!reason) return toast('Укажите причину','error');
     const old = u.banned;
     u.banned = { until: until ? new Date(until).toISOString() : null, reason, byUserId:state.currentUser.id, byNickname:state.currentUser.nickname, issuedAt:nowISO() };
-    
     state.punishments.push({ id: uid('p'), userId: u.id, nickname: u.nickname, type: 'ban', reason, byNickname: state.currentUser.nickname, createdAt: nowISO(), until: u.banned.until });
     await savePunishments();
-
     const ok = await saveUsers();
     if(!ok){ u.banned = old; return toast('Не удалось забанить','error'); }
     await addLog('ban', `${u.nickname}: ${reason}`);
@@ -1850,10 +1873,8 @@ function showBlockDialog(id){
     if(!until || !reason) return toast('Заполните поля','error');
     const old = u[type];
     u[type] = { until:new Date(until).toISOString(), reason, byUserId:state.currentUser.id, byNickname:state.currentUser.nickname, issuedAt:nowISO() };
-    
     state.punishments.push({ id: uid('p'), userId: u.id, nickname: u.nickname, type: type, reason, byNickname: state.currentUser.nickname, createdAt: nowISO(), until: u[type].until });
     await savePunishments();
-
     const ok = await saveUsers();
     if(!ok){ u[type] = old; return toast('Не удалось ограничить','error'); }
     await addLog('restrict', `${u.nickname} → ${type}: ${reason}`);
