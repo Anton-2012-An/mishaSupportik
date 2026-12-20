@@ -129,6 +129,7 @@ const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nowISO = () => new Date().toISOString();
 const uid = (p='x') => p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const randId6 = () => {
   let n;
   do { n = String(Math.floor(100000+Math.random()*900000)); } while (state.users.some(u=>u.id===n));
@@ -319,18 +320,23 @@ const REASON_TEMPLATES = [
 ];
 
 /* ============================================================
-   ЗАГРУЗКА
+   ЗАГРУЗКА (ПОСЛЕДОВАТЕЛЬНАЯ, БЕЗ 429)
    ============================================================ */
 async function loadAll(){
   if(!getWorkerUrl()){ renderSetup(); return; }
   try{
-    const [ru, rq, rs, ra, rn, rr, rsc, rl, rm, rp, rno, rt, rmsg] = await Promise.all([
-      binRead('users'), binRead('questions'), binRead('suggestions'),
-      binRead('appeals'), binRead('news'), binRead('ranks'),
-      binRead('siteContent'), binRead('logs'), binRead('maintenance'),
-      binRead('punishments'), binRead('notifications'), binRead('templates'),
-      binRead('messages')
-    ]);
+    const names = ['users','questions','suggestions','appeals','news','ranks','siteContent','logs','maintenance','punishments','notifications','templates','messages'];
+    const results = {};
+    for(const n of names){
+      results[n] = await binRead(n);
+      await sleep(300);
+    }
+    const ru = results.users, rq = results.questions, rs = results.suggestions,
+          ra = results.appeals, rn = results.news, rr = results.ranks,
+          rsc = results.siteContent, rl = results.logs, rm = results.maintenance,
+          rp = results.punishments, rno = results.notifications, rt = results.templates,
+          rmsg = results.messages;
+
     readFailed.users         = !ru.ok;
     readFailed.questions     = !rq.ok;
     readFailed.suggestions   = !rs.ok;
